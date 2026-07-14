@@ -1,0 +1,17 @@
+# local config (config.example.json is the committed template)
+/config.json
+
+# runtime data: sqlite db, saved threads, logs
+/data/
+
+# python
+__pycache__/
+*.pyc
+
+# scratch outputs from the core-tool quickstart
+/field.json
+/history.json
+/thread.json
+/evidence.json
+/my_field.json
+/predictions.json

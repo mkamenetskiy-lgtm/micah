@@ -1,0 +1,21 @@
+{
+  "show": {"tag": "bb27", "name": "Big Brother 27",
+           "elimination_weekday": "Thu", "elimination_hour_utc": 1},
+  "markets": [
+    {"kind": "elim_next", "ticker_pattern": "FILL-FROM-KALSHI"},
+    {"kind": "winner",    "ticker_pattern": "FILL-FROM-KALSHI"},
+    {"kind": "final3",    "ticker_pattern": "FILL-FROM-KALSHI"}
+  ],
+  "threads": {"subreddit": "BigBrother",
+              "title_patterns": ["Live Feed Updates", "Eviction Discussion"]},
+  "model": {"T1_BASE": 0.92, "T1_MARGIN_BONUS": 0.01, "T1_CAP": 0.96,
+            "T2_BASE": 0.78, "T2_CORROB_BONUS": 0.02, "T2_CAP": 0.88,
+            "T3_BLOCK_SHARE": 0.85, "T4_SHRINK": 0.5,
+            "FLOOR": 0.01, "CEIL": 0.97,
+            "mc_drift": 0.0, "mc_jury": 0.0, "coherence_k": 1.0,
+            "constants_version": "v1"},
+  "signals": {"edge_threshold": 0.08, "realert_delta": 0.05,
+              "min_evidence_tier": "T2"},
+  "cadence": {"poll_minutes": 20, "ingest_per_day": 2,
+              "ingest_hot_minutes": 60, "hot_window_hours": 24}
+}

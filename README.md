@@ -29,6 +29,18 @@ with the quoted evidence attached. It never places trades.
     python3 core/ingest.py extract thread.json --out evidence.json --no-llm
     python3 core/ingest.py estimate evidence.json --players Ava,Ben,Cleo,Dax,Eli,Fern
 
+## Quickstart (app, Phase 0)
+
+    # config + env (dummy Telegram values are fine until Phase 4)
+    cp config.example.json config.json
+    export TELEGRAM_BOT_TOKEN=dummy TELEGRAM_CHAT_ID=dummy
+
+    # health check: config, db schema, store round-trip, env
+    python3 -m app.doctor
+
+    # run the acceptance tests
+    python3 -m tests.run
+
 ## First prompt for Claude Code
 
 > Read CLAUDE.md and SPEC.md fully before writing anything. Then implement
