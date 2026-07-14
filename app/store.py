@@ -60,7 +60,8 @@ CREATE TABLE IF NOT EXISTS claims (
     author TEXT,
     comment_ts REAL,
     credibility TEXT,
-    method TEXT
+    method TEXT,
+    demoted INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS estimates (
     id INTEGER PRIMARY KEY,
@@ -148,6 +149,12 @@ class Store:
         cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(price_snapshots)")}
         if "price_source" not in cols:
             self.conn.execute("ALTER TABLE price_snapshots ADD COLUMN price_source TEXT")
+        # demoted (Phase 2): block-consistency guard demotions are stored,
+        # not discarded -- SPEC requires the flag.
+        cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(claims)")}
+        if "demoted" not in cols:
+            self.conn.execute(
+                "ALTER TABLE claims ADD COLUMN demoted INTEGER NOT NULL DEFAULT 0")
 
     # ---- lifecycle ----
 
@@ -255,6 +262,14 @@ class Store:
             "nominees": json.dumps(nominees) if nominees is not None else None,
             "quote": quote, "author": author, "comment_ts": comment_ts,
             "credibility": credibility, "method": method})
+
+    def set_claim_demoted(self, claim_id: int) -> None:
+        """Flag a claim the block-consistency guard demoted (kept for
+        traceability, excluded from the estimate that stored it)."""
+        cur = self.conn.execute("UPDATE claims SET demoted = 1 WHERE id = ?", (claim_id,))
+        if cur.rowcount == 0:
+            raise StoreError(f"no claim with id {claim_id}")
+        self.conn.commit()
 
     # ---- estimates ----
 
