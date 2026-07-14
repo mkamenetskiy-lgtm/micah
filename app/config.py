@@ -85,8 +85,12 @@ def _validate(cfg: dict, p: Path) -> None:
     if not isinstance(cfg["markets"], list) or not cfg["markets"]:
         raise ConfigError(f"config {p}: markets must be a non-empty list")
     for mkt in cfg["markets"]:
-        if not isinstance(mkt, dict) or "kind" not in mkt or "ticker_pattern" not in mkt:
-            raise ConfigError(f"config {p}: each market needs 'kind' and 'ticker_pattern' (got {mkt!r})")
+        # Kalshi's hierarchy is series -> event -> markets (one yes/no market
+        # per player). Config names the EVENT; the poller discovers the
+        # per-player markets via GET /markets?event_ticker=...
+        if not isinstance(mkt, dict) or "kind" not in mkt or "event_ticker" not in mkt:
+            raise ConfigError(f"config {p}: each market needs 'kind' and 'event_ticker' "
+                              f"(got {mkt!r}) -- e.g. KXBIGBROTHERELIMINATION-26JUL16")
 
     if "tag" not in cfg["show"] or not str(cfg["show"]["tag"]).strip():
         raise ConfigError(f"config {p}: show.tag is required (used in prediction ids)")

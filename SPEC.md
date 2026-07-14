@@ -34,9 +34,9 @@ Create `app/` package: `store.py`, `config.py`, `log.py`, `doctor.py`,
   "show": {"tag": "bb27", "name": "Big Brother 27",
            "elimination_weekday": "Thu", "elimination_hour_utc": 1},
   "markets": [
-    {"kind": "elim_next", "ticker_pattern": "FILL-FROM-KALSHI"},
-    {"kind": "winner",    "ticker_pattern": "FILL-FROM-KALSHI"},
-    {"kind": "final3",    "ticker_pattern": "FILL-FROM-KALSHI"}
+    {"kind": "elim_next", "event_ticker": "FILL-FROM-KALSHI"},
+    {"kind": "winner",    "event_ticker": "FILL-FROM-KALSHI"},
+    {"kind": "final3",    "event_ticker": "FILL-FROM-KALSHI"}
   ],
   "threads": {"subreddit": "BigBrother",
               "title_patterns": ["Live Feed Updates", "Eviction Discussion"]},
@@ -86,8 +86,16 @@ Acceptance criteria (tests):
 `app/poller.py`. Read Kalshi's CURRENT public docs first (hard rule 7):
 endpoints, auth requirements for read-only market data, rate limits, and the
 exact meaning of price fields (last vs bid/ask mid — prefer mid when both
-sides exist; store what was used). Map tickers -> players via
-`ticker_pattern` + player list; unknown tickers logged, not crashed.
+sides exist; store what was used). Map markets -> players via the player
+list + aliases; unknown tickers logged, not crashed.
+
+[Resolved 2026-07, docs check] Kalshi's hierarchy is series -> event ->
+markets: one EVENT per question (e.g. KXBIGBROTHERELIMINATION-26JUL16), one
+yes/no MARKET per player under it. Config therefore names the event
+(`event_ticker`, replacing the draft `ticker_pattern`); the poller calls
+`GET /trade-api/v2/markets?event_ticker=...` (public, no auth; prices are
+integer cents 1-99) and maps each returned market to a player via its
+`yes_sub_title` / ticker suffix against the players table.
 
 - Backoff: 429/5xx -> exponential, cap 15 min; network errors never kill the
   scheduler loop.

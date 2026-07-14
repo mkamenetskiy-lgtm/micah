@@ -62,10 +62,10 @@ def check_config(rep, config_path):
         return None
     rep.add(OK, "config",
             f"loaded ({cfg['show']['tag']}, constants {cfg['model']['constants_version']})")
-    unfilled = [m["kind"] for m in cfg["markets"] if "FILL-FROM-KALSHI" in str(m["ticker_pattern"])]
+    unfilled = [m["kind"] for m in cfg["markets"] if "FILL-FROM-KALSHI" in str(m["event_ticker"])]
     if unfilled:
         rep.add(WARN, "config",
-                f"ticker_pattern not filled in for: {', '.join(unfilled)} (needed by Phase 1 poller)")
+                f"event_ticker not filled in for: {', '.join(unfilled)} (needed by the poller)")
     return cfg
 
 

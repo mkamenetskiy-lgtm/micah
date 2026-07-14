@@ -35,7 +35,8 @@ CREATE TABLE IF NOT EXISTS price_snapshots (
     ticker TEXT NOT NULL,
     player TEXT NOT NULL,
     yes_prob REAL NOT NULL,
-    ts TEXT NOT NULL
+    ts TEXT NOT NULL,
+    price_source TEXT
 );
 CREATE TABLE IF NOT EXISTS threads (
     id INTEGER PRIMARY KEY,
@@ -136,7 +137,17 @@ class Store:
         self.conn.row_factory = sqlite3.Row
         self.conn.execute("PRAGMA foreign_keys = ON")
         self.conn.executescript(SCHEMA)
+        self._migrate()
         self.conn.commit()
+
+    def _migrate(self):
+        """Additive migrations for dbs created by earlier schema versions.
+        price_source (Phase 1): records whether a snapshot's price came from
+        the bid/ask mid or the last trade -- SPEC requires storing what was
+        used."""
+        cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(price_snapshots)")}
+        if "price_source" not in cols:
+            self.conn.execute("ALTER TABLE price_snapshots ADD COLUMN price_source TEXT")
 
     # ---- lifecycle ----
 
@@ -209,10 +220,11 @@ class Store:
     # ---- price snapshots ----
 
     def add_price_snapshot(self, market_kind: str, ticker: str, player: str,
-                           yes_prob: float, ts: str) -> int:
+                           yes_prob: float, ts: str, price_source: str | None = None) -> int:
         return self._insert("price_snapshots", {
             "market_kind": market_kind, "ticker": ticker, "player": player,
-            "yes_prob": _check_prob("yes_prob", yes_prob), "ts": ts})
+            "yes_prob": _check_prob("yes_prob", yes_prob), "ts": ts,
+            "price_source": price_source})
 
     # ---- threads ----
 

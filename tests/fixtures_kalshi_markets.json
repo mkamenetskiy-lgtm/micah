@@ -1,0 +1,33 @@
+{
+  "_comment": "Shaped like Kalshi GET /trade-api/v2/markets?event_ticker=... (2026-07 docs). Two pages to exercise cursor pagination. Prices are integer cents.",
+  "page1": {
+    "markets": [
+      {"ticker": "KXBIGBROTHERELIMINATION-26JUL16-MAL", "event_ticker": "KXBIGBROTHERELIMINATION-26JUL16",
+       "yes_sub_title": "Mallory Aurichio", "status": "active",
+       "yes_bid": 61, "yes_ask": 63, "no_bid": 37, "no_ask": 39, "last_price": 60,
+       "volume": 1200, "open_interest": 800},
+      {"ticker": "KXBIGBROTHERELIMINATION-26JUL16-TAYLOR", "event_ticker": "KXBIGBROTHERELIMINATION-26JUL16",
+       "yes_sub_title": "Taylor Brown", "status": "active",
+       "yes_bid": 0, "yes_ask": 0, "no_bid": 0, "no_ask": 0, "last_price": 25,
+       "volume": 40, "open_interest": 31},
+      {"ticker": "KXBIGBROTHERELIMINATION-26JUL16-ZINGBOT", "event_ticker": "KXBIGBROTHERELIMINATION-26JUL16",
+       "yes_sub_title": "Zingbot", "status": "active",
+       "yes_bid": 1, "yes_ask": 3, "no_bid": 97, "no_ask": 99, "last_price": 2,
+       "volume": 5, "open_interest": 5}
+    ],
+    "cursor": "CURSOR-PAGE-2"
+  },
+  "page2": {
+    "markets": [
+      {"ticker": "KXBIGBROTHERELIMINATION-26JUL16-DEE", "event_ticker": "KXBIGBROTHERELIMINATION-26JUL16",
+       "yes_sub_title": "Dee Valladares", "status": "active",
+       "yes_bid": 3, "yes_ask": 5, "no_bid": 95, "no_ask": 97, "last_price": 4,
+       "volume": 300, "open_interest": 210},
+      {"ticker": "KXBIGBROTHERELIMINATION-26JUL16-CHUCK", "event_ticker": "KXBIGBROTHERELIMINATION-26JUL16",
+       "yes_sub_title": "Chuck Anyanwu", "status": "active",
+       "yes_bid": 0, "yes_ask": 0, "no_bid": 0, "no_ask": 0, "last_price": 0,
+       "volume": 0, "open_interest": 0}
+    ],
+    "cursor": ""
+  }
+}
