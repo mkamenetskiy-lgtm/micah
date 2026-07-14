@@ -140,6 +140,11 @@ class StoreRoundTripTests(unittest.TestCase):
         self.assertIsNone(self.store.canonical_player("Nobody"))
         self.store.set_player_active("Fern", False)
         self.assertEqual(self.store.get("players", rid)["active"], 0)
+        self.store.set_player_aliases("Fern", ["Fernie", "Fern B."])
+        self.assertEqual(self.store.get("players", rid)["aliases"], ["Fernie", "Fern B."])
+        self.assertEqual(self.store.canonical_player("fern b."), "Fern")
+        with self.assertRaises(StoreError):
+            self.store.set_player_aliases("Nobody", ["x"])
         with self.assertRaises(StoreError):
             self.store.add_player("Fern")  # UNIQUE(name)
 

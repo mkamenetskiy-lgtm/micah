@@ -202,6 +202,15 @@ class Store:
             "name": name, "active": int(active),
             "aliases": json.dumps(aliases or [])})
 
+    def set_player_aliases(self, name: str, aliases: list[str]) -> None:
+        """Replace a player's alias list (nicknames drift all season --
+        Kalshi subtitles, feed-watcher shorthand, etc.)."""
+        cur = self.conn.execute("UPDATE players SET aliases = ? WHERE name = ?",
+                                (json.dumps(aliases), name))
+        if cur.rowcount == 0:
+            raise StoreError(f"no player named {name!r}")
+        self.conn.commit()
+
     def set_player_active(self, name: str, active: bool) -> None:
         self.conn.execute("UPDATE players SET active = ? WHERE name = ?", (int(active), name))
         self.conn.commit()

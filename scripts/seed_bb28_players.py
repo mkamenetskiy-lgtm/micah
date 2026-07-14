@@ -21,11 +21,11 @@ CAST = [
     # (canonical name, active, aliases -- documented nicknames only)
     ("Ashley Trail",     1, ["Ashley"]),
     ("Barrett Pfeiffer", 1, ["Barrett"]),
-    ("Chuck Anyanwu",    1, ["Chuck"]),
+    ("Chuck Anyanwu",    1, ["Chuck", "Chuk", "Chuk Anyanwu"]),  # Kalshi spells it Chuk
     ("Drew Campbell",    1, ["Drew"]),
     ("Haley Thogmartin", 1, ["Haley"]),
     ("Jason de Puy",     1, ["Jason"]),
-    ("Kamuela Kirk",     1, ["Kamu", "Kamuela"]),
+    ("Kamuela Kirk",     1, ["Kamu", "Kamuela", "Kamu Kirk"]),   # Kalshi subtitle
     ("LaTrice Verrett",  1, ["LaTrice"]),
     ("Lyric Medeiros",   1, ["Lyric"]),
     ("Mallory Aurichio", 1, ["Mallory"]),
