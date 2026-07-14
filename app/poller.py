@@ -9,8 +9,10 @@ API surface verified against Kalshi's current docs (docs.kalshi.com, 2026-07):
   rate       public reads allow ~10+ req/s on the basic tier; we make a
              handful of requests per 20-minute cycle, far below any limit,
              and back off exponentially on 429/5xx (cap 15 min) regardless
-  prices     integer cents 1..99 on the market object: yes_bid, yes_ask,
-             last_price. Newer *_dollars string fields mirror them.
+  prices     *_dollars strings on the market object (yes_bid_dollars,
+             yes_ask_dollars, last_price_dollars, e.g. "0.3800") -- verified
+             against live responses 2026-07-14. Legacy integer-cent fields
+             (yes_bid: 38) are handled as a fallback for older payloads.
 
 Hierarchy: series -> event -> markets. One EVENT per question (config's
 event_ticker, e.g. KXBIGBROTHERELIMINATION-26JUL16); one yes/no MARKET per
@@ -125,19 +127,33 @@ class KalshiClient:
 
 
 def extract_price(market: dict) -> tuple[float, str] | None:
-    """Kalshi cents -> probability, preferring the bid/ask mid.
+    """Kalshi price -> probability, preferring the bid/ask mid (SPEC rule).
+
+    Verified against live responses 2026-07-14: the current API quotes
+    prices ONLY as *_dollars strings ("0.3800"); integer-cent fields
+    (yes_bid: 38) appear in older docs/SDKs, so they're kept as a fallback.
+    0 / "0.0000" is an empty side of the book, never a real price.
     Returns (yes_prob, price_source) or None if the market has no usable
     price (empty book and never traded)."""
-    def cents(key):
-        v = market.get(key)
-        return v if isinstance(v, (int, float)) and 0 < v < 100 else None
+    def prob(base):
+        v = market.get(f"{base}_dollars")
+        if v is not None:
+            try:
+                f = float(v)
+            except (TypeError, ValueError):
+                return None
+            return f if 0.0 < f < 1.0 else None
+        v = market.get(base)
+        if isinstance(v, (int, float)) and 0 < v < 100:
+            return v / 100.0
+        return None
 
-    bid, ask = cents("yes_bid"), cents("yes_ask")
+    bid, ask = prob("yes_bid"), prob("yes_ask")
     if bid is not None and ask is not None:
-        return (bid + ask) / 2 / 100.0, "mid(yes_bid,yes_ask)"
-    last = cents("last_price")
+        return (bid + ask) / 2, "mid(yes_bid,yes_ask)"
+    last = prob("last_price")
     if last is not None:
-        return last / 100.0, "last_price"
+        return last, "last_price"
     return None
 
 

@@ -1,32 +1,37 @@
 {
-  "_comment": "Shaped like Kalshi GET /trade-api/v2/markets?event_ticker=... (2026-07 docs). Two pages to exercise cursor pagination. Prices are integer cents.",
+  "_comment": "Shaped like live Kalshi GET /trade-api/v2/markets?event_ticker=... responses (verified 2026-07-14): prices are *_dollars strings; '0.0000' = empty book side. Two pages to exercise cursor pagination.",
   "page1": {
     "markets": [
       {"ticker": "KXBIGBROTHERELIMINATION-26JUL16-MAL", "event_ticker": "KXBIGBROTHERELIMINATION-26JUL16",
-       "yes_sub_title": "Mallory Aurichio", "status": "active",
-       "yes_bid": 61, "yes_ask": 63, "no_bid": 37, "no_ask": 39, "last_price": 60,
-       "volume": 1200, "open_interest": 800},
-      {"ticker": "KXBIGBROTHERELIMINATION-26JUL16-TAYLOR", "event_ticker": "KXBIGBROTHERELIMINATION-26JUL16",
-       "yes_sub_title": "Taylor Brown", "status": "active",
-       "yes_bid": 0, "yes_ask": 0, "no_bid": 0, "no_ask": 0, "last_price": 25,
-       "volume": 40, "open_interest": 31},
+       "yes_sub_title": "Mallory Aurichio", "no_sub_title": "Mallory Aurichio", "status": "active",
+       "yes_bid_dollars": "0.6100", "yes_ask_dollars": "0.6300",
+       "no_bid_dollars": "0.3700", "no_ask_dollars": "0.3900",
+       "last_price_dollars": "0.6000", "volume_fp": "1200.00", "open_interest_fp": "800.00"},
+      {"ticker": "KXBIGBROTHERELIMINATION-26JUL16-TAY", "event_ticker": "KXBIGBROTHERELIMINATION-26JUL16",
+       "yes_sub_title": "Taylor Brown", "no_sub_title": "Taylor Brown", "status": "active",
+       "yes_bid_dollars": "0.0000", "yes_ask_dollars": "0.0000",
+       "no_bid_dollars": "0.0000", "no_ask_dollars": "0.0000",
+       "last_price_dollars": "0.2500", "volume_fp": "40.00", "open_interest_fp": "31.00"},
       {"ticker": "KXBIGBROTHERELIMINATION-26JUL16-ZINGBOT", "event_ticker": "KXBIGBROTHERELIMINATION-26JUL16",
-       "yes_sub_title": "Zingbot", "status": "active",
-       "yes_bid": 1, "yes_ask": 3, "no_bid": 97, "no_ask": 99, "last_price": 2,
-       "volume": 5, "open_interest": 5}
+       "yes_sub_title": "Zingbot", "no_sub_title": "Zingbot", "status": "active",
+       "yes_bid_dollars": "0.0100", "yes_ask_dollars": "0.0300",
+       "no_bid_dollars": "0.9700", "no_ask_dollars": "0.9900",
+       "last_price_dollars": "0.0200", "volume_fp": "5.00", "open_interest_fp": "5.00"}
     ],
     "cursor": "CURSOR-PAGE-2"
   },
   "page2": {
     "markets": [
       {"ticker": "KXBIGBROTHERELIMINATION-26JUL16-DEE", "event_ticker": "KXBIGBROTHERELIMINATION-26JUL16",
-       "yes_sub_title": "Dee Valladares", "status": "active",
-       "yes_bid": 3, "yes_ask": 5, "no_bid": 95, "no_ask": 97, "last_price": 4,
-       "volume": 300, "open_interest": 210},
+       "yes_sub_title": "Dee Valladares", "no_sub_title": "Dee Valladares", "status": "active",
+       "yes_bid_dollars": "0.0300", "yes_ask_dollars": "0.0500",
+       "no_bid_dollars": "0.9500", "no_ask_dollars": "0.9700",
+       "last_price_dollars": "0.0400", "volume_fp": "300.00", "open_interest_fp": "210.00"},
       {"ticker": "KXBIGBROTHERELIMINATION-26JUL16-CHUCK", "event_ticker": "KXBIGBROTHERELIMINATION-26JUL16",
-       "yes_sub_title": "Chuck Anyanwu", "status": "active",
-       "yes_bid": 0, "yes_ask": 0, "no_bid": 0, "no_ask": 0, "last_price": 0,
-       "volume": 0, "open_interest": 0}
+       "yes_sub_title": "Chuck Anyanwu", "no_sub_title": "Chuck Anyanwu", "status": "active",
+       "yes_bid_dollars": "0.0000", "yes_ask_dollars": "0.0000",
+       "no_bid_dollars": "0.0000", "no_ask_dollars": "0.0000",
+       "last_price_dollars": "0.0000", "volume_fp": "0.00", "open_interest_fp": "0.00"}
     ],
     "cursor": ""
   }

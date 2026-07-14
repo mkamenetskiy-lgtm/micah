@@ -102,12 +102,37 @@ class PollCycleTests(unittest.TestCase):
         self.addCleanup(store.close)
         self.assertEqual(poller.map_player(store, market), "Dee Valladares")
 
+    def test_extract_price_from_live_dollars_format(self):
+        # exact price fields from a live response captured 2026-07-14
+        taylor = {"yes_bid_dollars": "0.0800", "yes_ask_dollars": "0.1000",
+                  "last_price_dollars": "0.1000", "no_bid_dollars": "0.9000"}
+        prob, source = extract_price(taylor)
+        self.assertAlmostEqual(prob, 0.09)
+        self.assertEqual(source, "mid(yes_bid,yes_ask)")
+        ashley = {"yes_bid_dollars": "0.3700", "yes_ask_dollars": "0.3800",
+                  "last_price_dollars": "0.3800"}
+        prob, source = extract_price(ashley)
+        self.assertAlmostEqual(prob, 0.375)
+        # empty book in dollars format -> last trade
+        self.assertEqual(extract_price({"yes_bid_dollars": "0.0000",
+                                        "yes_ask_dollars": "0.0000",
+                                        "last_price_dollars": "0.2500"}),
+                         (0.25, "last_price"))
+        # unparsable dollars strings are not prices
+        self.assertIsNone(extract_price({"yes_bid_dollars": "n/a",
+                                         "yes_ask_dollars": "",
+                                         "last_price_dollars": None}))
+
     def test_extract_price_rejects_unusable_books(self):
-        self.assertIsNone(extract_price({"yes_bid": 0, "yes_ask": 0, "last_price": 0}))
+        self.assertIsNone(extract_price({"yes_bid_dollars": "0.0000",
+                                         "yes_ask_dollars": "0.0000",
+                                         "last_price_dollars": "0.0000"}))
         self.assertIsNone(extract_price({}))
-        # one-sided book (ask only) -> falls back to last trade
+        # legacy integer-cent payloads still work as a fallback
         self.assertEqual(extract_price({"yes_bid": 0, "yes_ask": 40, "last_price": 38}),
                          (0.38, "last_price"))
+        self.assertEqual(extract_price({"yes_bid": 61, "yes_ask": 63, "last_price": 60}),
+                         (0.62, "mid(yes_bid,yes_ask)"))
 
 
 class BackoffTests(unittest.TestCase):
