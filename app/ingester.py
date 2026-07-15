@@ -20,8 +20,20 @@ demoted flag, so the paper trail shows what was ignored and why.
 Traceability: every claim row carries quote/author/ts/method; every estimate
 row carries claim_ids + constants_version + evidence tier.
 
-Politeness (hard rule 6): at most two Reddit requests per run (subreddit
-listing + one thread), custom UA, exponential backoff on 429/5xx.
+Reddit access: reddit deprecated unauthenticated .json access in May 2026 —
+the public endpoints now 403 regardless of User-Agent. The supported path for
+low-volume personal use is the free OAuth Data API (non-commercial tier,
+~100 requests/min): register a "script" app at https://www.reddit.com/prefs/apps
+and export REDDIT_CLIENT_ID / REDDIT_CLIENT_SECRET (secrets stay in env, per
+CLAUDE.md). RedditClient below uses the application-only client_credentials
+flow (token from www.reddit.com/api/v1/access_token, bearer requests to
+oauth.reddit.com, ~1h token lifetime, refreshed on 401). Without credentials
+it falls back to the legacy public endpoint via old.reddit.com and turns a
+403 into an actionable setup message.
+
+Politeness (hard rule 6): at most three Reddit requests per run (token +
+subreddit listing + one thread), descriptive UA per reddit's API rules,
+exponential backoff on 429/5xx.
 
 Usage:
   python -m app.ingester --from-file tests/fixtures_sample_reddit.json --no-llm
@@ -30,11 +42,14 @@ Usage:
 """
 
 import argparse
+import base64
 import hashlib
 import json
+import os
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -47,9 +62,22 @@ from app.store import DEFAULT_DB_PATH, Store
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 THREADS_DIR = REPO_ROOT / "data" / "threads"
-USER_AGENT = "edgewatch/0.1 (personal research tool, low volume)"
+# reddit's API rules ask for a unique, descriptive UA: <platform>:<app>:<version>
+USER_AGENT = "python:edgewatch:0.2 (personal research tool, low volume)"
 MAX_ATTEMPTS = 3
 BACKOFF_S = (10, 30)  # between attempts; we are a guest on a public endpoint
+
+TOKEN_URL = "https://www.reddit.com/api/v1/access_token"
+OAUTH_BASE = "https://oauth.reddit.com"
+PUBLIC_BASE = "https://old.reddit.com"
+
+NO_CREDS_403_HINT = (
+    "reddit returned HTTP 403: unauthenticated .json access was deprecated by "
+    "reddit (May 2026) and no User-Agent fixes it. Use the free OAuth Data "
+    "API instead: create a 'script' app at https://www.reddit.com/prefs/apps, "
+    "then export REDDIT_CLIENT_ID and REDDIT_CLIENT_SECRET. The free "
+    "non-commercial tier allows ~100 requests/min; an ingest run makes 3."
+)
 
 TIER_LABEL = {"T1": "confirmed vote count", "T2": "reported plan",
               "T3": "on the block", "T4": "sentiment/residual"}
@@ -60,11 +88,15 @@ class IngestError(Exception):
 
 
 # ---------------------------------------------------------------------------
-# Reddit fetching (public .json endpoints, polite)
+# Reddit fetching (OAuth Data API preferred, legacy public .json fallback)
 # ---------------------------------------------------------------------------
 
-def _default_fetch(url: str, timeout: float = 30.0) -> tuple[int, bytes]:
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+def _default_fetch(url: str, timeout: float = 30.0, headers: dict | None = None,
+                   data: bytes | None = None) -> tuple[int, bytes]:
+    hdrs = {"User-Agent": USER_AGENT}
+    if headers:
+        hdrs.update(headers)
+    req = urllib.request.Request(url, headers=hdrs, data=data)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return resp.status, resp.read()
@@ -72,37 +104,120 @@ def _default_fetch(url: str, timeout: float = 30.0) -> tuple[int, bytes]:
         return e.code, e.read()
 
 
-def _get_json(url: str, fetch=_default_fetch, sleep=time.sleep) -> dict | list:
-    last = None
-    for attempt in range(MAX_ATTEMPTS):
-        if attempt > 0:
-            delay = BACKOFF_S[min(attempt - 1, len(BACKOFF_S) - 1)]
-            log(f"ingester: got {last} from reddit, backing off {delay}s "
-                f"(attempt {attempt + 1}/{MAX_ATTEMPTS})", "WARN")
-            sleep(delay)
+def _reddit_path(url: str) -> str:
+    """Site-relative path (+query) of a reddit URL, so the client can route it
+    to oauth.reddit.com or the public host as appropriate."""
+    parts = urllib.parse.urlsplit(url)
+    path = parts.path or "/"
+    return path + (f"?{parts.query}" if parts.query else "")
+
+
+class RedditClient:
+    """Polite reddit access with two modes:
+
+    * OAuth (preferred): REDDIT_CLIENT_ID + REDDIT_CLIENT_SECRET set ->
+      application-only client_credentials token, bearer requests against
+      oauth.reddit.com. App-only tokens last ~1h and have no refresh_token,
+      so a 401 mid-run just fetches a fresh one (once).
+    * Legacy public .json via old.reddit.com otherwise — deprecated by
+      reddit; a 403 here raises an error explaining the OAuth setup.
+    """
+
+    def __init__(self, fetch=_default_fetch, sleep=time.sleep, env=None):
+        env = os.environ if env is None else env
+        self.fetch = fetch
+        self.sleep = sleep
+        self.client_id = (env.get("REDDIT_CLIENT_ID") or "").strip()
+        self.client_secret = (env.get("REDDIT_CLIENT_SECRET") or "").strip()
+        username = (env.get("REDDIT_USERNAME") or "").strip()
+        self.user_agent = USER_AGENT + (f" (by /u/{username})" if username else "")
+        self._token: str | None = None
+
+    @property
+    def authenticated(self) -> bool:
+        return bool(self.client_id and self.client_secret)
+
+    def _request_token(self) -> str:
+        basic = base64.b64encode(
+            f"{self.client_id}:{self.client_secret}".encode()).decode("ascii")
         try:
-            status, body = fetch(url)
+            status, body = self.fetch(
+                TOKEN_URL,
+                headers={"Authorization": "Basic " + basic,
+                         "User-Agent": self.user_agent},
+                data=b"grant_type=client_credentials")
         except OSError as e:
-            last = f"network error: {e}"
-            continue
-        if status == 429 or 500 <= status < 600:
-            last = status
-            continue
+            raise IngestError(f"reddit OAuth token request failed: {e}") from e
         if status != 200:
-            raise IngestError(f"GET {url} returned HTTP {status}")
+            raise IngestError(
+                f"POST {TOKEN_URL} returned HTTP {status} -- check "
+                "REDDIT_CLIENT_ID/REDDIT_CLIENT_SECRET (must be a 'script' app "
+                "from https://www.reddit.com/prefs/apps)")
         try:
-            return json.loads(body)
-        except json.JSONDecodeError as e:
-            raise IngestError(f"GET {url} returned unparsable JSON: {e}") from e
-    raise IngestError(f"GET {url} still failing after {MAX_ATTEMPTS} attempts (last: {last})")
+            token = json.loads(body).get("access_token")
+        except (json.JSONDecodeError, AttributeError):
+            token = None
+        if not isinstance(token, str) or not token:
+            raise IngestError("reddit OAuth token response had no access_token")
+        log("ingester: obtained reddit OAuth app-only token (~1h lifetime)")
+        return token
+
+    def get_json(self, path: str) -> dict | list:
+        """GET a reddit resource by site-relative path with retry/backoff on
+        429/5xx/network errors (never parallel, hard rule 6)."""
+        last = None
+        refreshed = False
+        url = path
+        for attempt in range(MAX_ATTEMPTS):
+            if attempt > 0:
+                delay = BACKOFF_S[min(attempt - 1, len(BACKOFF_S) - 1)]
+                log(f"ingester: got {last} from reddit, backing off {delay}s "
+                    f"(attempt {attempt + 1}/{MAX_ATTEMPTS})", "WARN")
+                self.sleep(delay)
+            try:
+                if self.authenticated:
+                    if self._token is None:
+                        self._token = self._request_token()
+                    url = OAUTH_BASE + path
+                    status, body = self.fetch(
+                        url, headers={"Authorization": "bearer " + self._token,
+                                      "User-Agent": self.user_agent})
+                else:
+                    url = PUBLIC_BASE + path
+                    status, body = self.fetch(url)
+            except OSError as e:
+                last = f"network error: {e}"
+                continue
+            if status == 401 and self.authenticated and not refreshed:
+                refreshed = True
+                self._token = None  # expired app-only token; fetch a fresh one
+                last = "401 (token expired, refreshing)"
+                continue
+            if status == 429 or 500 <= status < 600:
+                last = status
+                continue
+            if status == 403 and not self.authenticated:
+                raise IngestError(NO_CREDS_403_HINT)
+            if status != 200:
+                hint = (" -- check the reddit script-app credentials"
+                        if status in (401, 403) else "")
+                raise IngestError(f"GET {url} returned HTTP {status}{hint}")
+            try:
+                return json.loads(body)
+            except json.JSONDecodeError as e:
+                raise IngestError(f"GET {url} returned unparsable JSON: {e}") from e
+        raise IngestError(
+            f"GET {url} still failing after {MAX_ATTEMPTS} attempts (last: {last})")
 
 
-def find_freshest_thread(cfg: dict, fetch=_default_fetch, sleep=time.sleep) -> dict | None:
+def find_freshest_thread(cfg: dict, fetch=_default_fetch, sleep=time.sleep,
+                         client: RedditClient | None = None) -> dict | None:
     """Newest post in the configured subreddit whose title matches any
     configured pattern (case-insensitive substring). One listing request."""
+    client = client or RedditClient(fetch=fetch, sleep=sleep)
     sub = cfg["threads"]["subreddit"]
     patterns = [p.lower() for p in cfg["threads"]["title_patterns"]]
-    listing = _get_json(f"https://www.reddit.com/r/{sub}/new.json?limit=50", fetch, sleep)
+    listing = client.get_json(f"/r/{sub}/new.json?limit=50")
     children = listing.get("data", {}).get("children", []) if isinstance(listing, dict) else []
     for child in children:  # new.json is newest-first
         d = child.get("data", {})
@@ -113,10 +228,14 @@ def find_freshest_thread(cfg: dict, fetch=_default_fetch, sleep=time.sleep) -> d
     return None
 
 
-def fetch_thread(url: str, fetch=_default_fetch, sleep=time.sleep) -> dict:
-    """Fetch a Reddit thread's .json and normalize it via core/ingest.py."""
+def fetch_thread(url: str, fetch=_default_fetch, sleep=time.sleep,
+                 client: RedditClient | None = None) -> dict:
+    """Fetch a Reddit thread's .json and normalize it via core/ingest.py.
+    `url` stays the canonical www.reddit.com permalink for traceability; the
+    client decides which host actually serves it."""
+    client = client or RedditClient(fetch=fetch, sleep=sleep)
     json_url = url if url.rstrip("/").endswith(".json") else url.rstrip("/") + ".json"
-    data = _get_json(json_url, fetch, sleep)
+    data = client.get_json(_reddit_path(json_url))
     post, comments = core_ingest.normalize_reddit_listing(data)
     return {"fetched_at": utc_now_iso(), "source": url, "source_type": "reddit_json",
             "title": post["title"], "selftext": post["selftext"], "comments": comments}
@@ -140,7 +259,6 @@ def load_thread_from_file(path: str | Path) -> dict:
 # ---------------------------------------------------------------------------
 
 def extract_claims(thread: dict, no_llm: bool = False) -> tuple[list[dict], str]:
-    import os
     api_key = os.environ.get("ANTHROPIC_API_KEY")
     if api_key and not no_llm:
         try:
@@ -321,13 +439,17 @@ def ingest_once(cfg: dict, store: Store, *, from_file: str | None = None,
     if from_file:
         thread = load_thread_from_file(from_file)
     else:
-        found = find_freshest_thread(cfg, fetch, sleep)
+        client = RedditClient(fetch=fetch, sleep=sleep)  # one client => one token
+        if not client.authenticated:
+            log("ingester: REDDIT_CLIENT_ID/REDDIT_CLIENT_SECRET not set -- "
+                "trying the deprecated public .json endpoint", "WARN")
+        found = find_freshest_thread(cfg, client=client)
         if not found:
             raise IngestError(
                 f"no thread matching {cfg['threads']['title_patterns']} in "
                 f"r/{cfg['threads']['subreddit']}")
         log(f"ingester: freshest matching thread: {found['title']!r} ({found['url']})")
-        thread = fetch_thread(found["url"], fetch, sleep)
+        thread = fetch_thread(found["url"], client=client)
 
     # 2. extract claims (LLM if key present, else heuristics; method recorded)
     raw_claims, method = extract_claims(thread, no_llm=no_llm)

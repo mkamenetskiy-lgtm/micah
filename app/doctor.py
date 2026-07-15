@@ -7,6 +7,9 @@ Env policy (Phase 0):
   * ANTHROPIC_API_KEY  optional -- ingest falls back to heuristics (warn)
   * TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID  required -- alerts are the product;
     dummy values are fine until Phase 4 wires real alerting
+  * REDDIT_CLIENT_ID, REDDIT_CLIENT_SECRET  optional but needed for live
+    thread ingest (warn) -- reddit deprecated unauthenticated .json access,
+    so the ingester uses the free OAuth Data API when these are set
 """
 
 import argparse
@@ -117,6 +120,12 @@ def check_env(rep):
         else:
             rep.add(FAIL, "env", f"{var} not set -- required for alerts; export a "
                                  f"dummy value until Phase 4 wires real Telegram alerts")
+    if os.environ.get("REDDIT_CLIENT_ID") and os.environ.get("REDDIT_CLIENT_SECRET"):
+        rep.add(OK, "env", "REDDIT_CLIENT_ID/SECRET set (OAuth thread ingest available)")
+    else:
+        rep.add(WARN, "env", "REDDIT_CLIENT_ID/REDDIT_CLIENT_SECRET not set -- live "
+                             "thread ingest will fail (reddit requires OAuth now); "
+                             "create a free script app at reddit.com/prefs/apps")
 
 
 def run(config_path=None, db_path=None, quiet=False) -> int:

@@ -12,6 +12,7 @@ counts resolve latest-wins with the conflict surfaced, dry-run writes
 nothing, freshest-thread selection, and estimates carry constants_version.
 """
 
+import base64
 import io
 import json
 import os
@@ -26,8 +27,8 @@ from unittest import mock
 
 from app import config as config_mod
 from app import ingester
-from app.ingester import (IngestError, estimate_from_claims, find_freshest_thread,
-                          ingest_once)
+from app.ingester import (IngestError, RedditClient, estimate_from_claims,
+                          find_freshest_thread, ingest_once)
 from app.store import Store
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -243,33 +244,113 @@ class ModelBehaviorTests(unittest.TestCase):
             self.assertLess(prob, 1.0)
 
 
-class FreshestThreadTests(unittest.TestCase):
-    LISTING = {"data": {"children": [
-        {"kind": "t3", "data": {"title": "Weekly rant thread", "permalink": "/r/bb/1"}},
-        {"kind": "t3", "data": {"title": "BB28 Week 1 - Live Feed Updates & Discussion",
-                                "permalink": "/r/bb/2"}},
-        {"kind": "t3", "data": {"title": "Old Live Feed Updates (wk0)", "permalink": "/r/bb/3"}},
-    ]}}
+class RecordingFetch:
+    """Fake HTTP layer: pops canned (status, body) responses and records
+    every call's url/headers/data for assertions."""
 
+    def __init__(self, responses):
+        self.responses = list(responses)
+        self.calls = []
+
+    def __call__(self, url, timeout=30.0, headers=None, data=None):
+        self.calls.append({"url": url, "headers": dict(headers or {}), "data": data})
+        return self.responses.pop(0)
+
+
+def public_client(fetch, sleep=lambda s: None):
+    """A RedditClient pinned to unauthenticated mode (empty env), so tests
+    don't flip behavior when the host has REDDIT_* vars set."""
+    return RedditClient(fetch=fetch, sleep=sleep, env={})
+
+
+LISTING = {"data": {"children": [
+    {"kind": "t3", "data": {"title": "Weekly rant thread", "permalink": "/r/bb/1"}},
+    {"kind": "t3", "data": {"title": "BB28 Week 1 - Live Feed Updates & Discussion",
+                            "permalink": "/r/bb/2"}},
+    {"kind": "t3", "data": {"title": "Old Live Feed Updates (wk0)", "permalink": "/r/bb/3"}},
+]}}
+LISTING_OK = (200, json.dumps(LISTING).encode())
+TOKEN_OK = (200, json.dumps({"access_token": "tok-abc", "token_type": "bearer",
+                             "expires_in": 3600}).encode())
+CREDS_ENV = {"REDDIT_CLIENT_ID": "id123", "REDDIT_CLIENT_SECRET": "sec456"}
+
+
+class FreshestThreadTests(unittest.TestCase):
     def test_picks_newest_matching_title(self):
-        fetch = lambda url, timeout=30.0: (200, json.dumps(self.LISTING).encode())
-        found = find_freshest_thread(example_cfg(), fetch=fetch, sleep=lambda s: None)
+        client = public_client(RecordingFetch([LISTING_OK]))
+        found = find_freshest_thread(example_cfg(), client=client)
         self.assertEqual(found["url"], "https://www.reddit.com/r/bb/2")
 
     def test_returns_none_when_nothing_matches(self):
         empty = {"data": {"children": [
             {"kind": "t3", "data": {"title": "cat pictures", "permalink": "/r/bb/9"}}]}}
-        fetch = lambda url, timeout=30.0: (200, json.dumps(empty).encode())
-        self.assertIsNone(find_freshest_thread(example_cfg(), fetch=fetch,
-                                               sleep=lambda s: None))
+        client = public_client(RecordingFetch([(200, json.dumps(empty).encode())]))
+        self.assertIsNone(find_freshest_thread(example_cfg(), client=client))
 
     def test_429_backs_off_then_succeeds(self):
-        responses = [(429, b""), (200, json.dumps(self.LISTING).encode())]
-        fetch = lambda url, timeout=30.0: responses.pop(0)
         sleeps = []
-        found = find_freshest_thread(example_cfg(), fetch=fetch, sleep=sleeps.append)
+        client = public_client(RecordingFetch([(429, b""), LISTING_OK]),
+                               sleep=sleeps.append)
+        found = find_freshest_thread(example_cfg(), client=client)
         self.assertIsNotNone(found)
         self.assertEqual(sleeps, [10])
+
+
+class RedditAuthTests(unittest.TestCase):
+    """Reddit deprecated unauthenticated .json access (May 2026); the client
+    must use the free OAuth script-app flow when creds are set, and turn the
+    public endpoint's 403 into an actionable setup message otherwise."""
+
+    def oauth_client(self, fetch, sleep=lambda s: None):
+        return RedditClient(fetch=fetch, sleep=sleep, env=dict(CREDS_ENV))
+
+    def test_oauth_token_then_bearer_listing(self):
+        fetch = RecordingFetch([TOKEN_OK, LISTING_OK])
+        found = find_freshest_thread(example_cfg(), client=self.oauth_client(fetch))
+        self.assertEqual(found["url"], "https://www.reddit.com/r/bb/2")
+
+        token_call, listing_call = fetch.calls
+        # token: POST to www.reddit.com with HTTP basic creds + client_credentials
+        self.assertEqual(token_call["url"], ingester.TOKEN_URL)
+        self.assertEqual(token_call["data"], b"grant_type=client_credentials")
+        expected = "Basic " + base64.b64encode(b"id123:sec456").decode()
+        self.assertEqual(token_call["headers"]["Authorization"], expected)
+        # data: GET against oauth.reddit.com with the bearer token
+        self.assertTrue(listing_call["url"].startswith(ingester.OAUTH_BASE + "/r/"))
+        self.assertEqual(listing_call["headers"]["Authorization"], "bearer tok-abc")
+
+    def test_expired_token_refreshed_once_mid_run(self):
+        # app-only tokens last ~1h: a 401 must trigger exactly one re-auth
+        fetch = RecordingFetch([TOKEN_OK, (401, b""), TOKEN_OK, LISTING_OK])
+        found = find_freshest_thread(example_cfg(), client=self.oauth_client(fetch))
+        self.assertIsNotNone(found)
+        token_posts = [c for c in fetch.calls if c["url"] == ingester.TOKEN_URL]
+        self.assertEqual(len(token_posts), 2)
+
+    def test_bad_creds_raise_actionable_error(self):
+        fetch = RecordingFetch([(401, b"")])
+        with self.assertRaises(IngestError) as ctx:
+            self.oauth_client(fetch).get_json("/r/bb/new.json?limit=50")
+        self.assertIn("REDDIT_CLIENT_ID", str(ctx.exception))
+
+    def test_public_403_raises_setup_instructions(self):
+        # unauthenticated fallback hits reddit's deprecation 403: the error
+        # must say how to fix it (script app + env vars), not just "403"
+        fetch = RecordingFetch([(403, b"")])
+        with self.assertRaises(IngestError) as ctx:
+            public_client(fetch).get_json("/r/bb/new.json?limit=50")
+        msg = str(ctx.exception)
+        self.assertIn("REDDIT_CLIENT_ID", msg)
+        self.assertIn("prefs/apps", msg)
+        # and it went to old.reddit.com, not www (www 403s harder)
+        self.assertTrue(fetch.calls[0]["url"].startswith(ingester.PUBLIC_BASE))
+
+    def test_no_secrets_in_user_agent_or_urls(self):
+        fetch = RecordingFetch([TOKEN_OK, LISTING_OK])
+        find_freshest_thread(example_cfg(), client=self.oauth_client(fetch))
+        for call in fetch.calls:
+            self.assertNotIn("sec456", call["url"])
+            self.assertNotIn("sec456", call["headers"].get("User-Agent", ""))
 
 
 class CLITests(unittest.TestCase):

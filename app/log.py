@@ -9,7 +9,8 @@ from app.clock import utc_now_iso
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_LOG_PATH = REPO_ROOT / "data" / "edgewatch.log"
 
-SECRET_ENV_VARS = ("ANTHROPIC_API_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID")
+SECRET_ENV_VARS = ("ANTHROPIC_API_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID",
+                   "REDDIT_CLIENT_ID", "REDDIT_CLIENT_SECRET")
 
 LEVELS = ("DEBUG", "INFO", "WARN", "ERROR")
 

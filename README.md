@@ -56,9 +56,31 @@ before writing the poller.
 
 ## Environment
 
-    ANTHROPIC_API_KEY    LLM claim extraction (optional; heuristics otherwise)
-    TELEGRAM_BOT_TOKEN   alerts (Phase 4+)
-    TELEGRAM_CHAT_ID     alerts (Phase 4+)
+    ANTHROPIC_API_KEY      LLM claim extraction (optional; heuristics otherwise)
+    TELEGRAM_BOT_TOKEN     alerts (Phase 4+)
+    TELEGRAM_CHAT_ID       alerts (Phase 4+)
+    REDDIT_CLIENT_ID       live thread ingest (see below)
+    REDDIT_CLIENT_SECRET   live thread ingest (see below)
+    REDDIT_USERNAME        optional; appended to the User-Agent per reddit's rules
+
+## Reddit access (one-time setup)
+
+Reddit deprecated unauthenticated `.json` access in May 2026 — the public
+endpoints return 403 no matter the User-Agent. The ingester therefore uses
+reddit's free OAuth Data API (non-commercial tier, ~100 req/min; an ingest
+run makes 3 requests). Setup, once:
+
+1. Log in to reddit, open https://www.reddit.com/prefs/apps
+2. "create another app…" -> type **script**, any name (e.g. `edgewatch`),
+   redirect uri `http://localhost:8080` (unused but required)
+3. The app's id appears under its name; the secret is labeled `secret`:
+
+       export REDDIT_CLIENT_ID=<the id under the app name>
+       export REDDIT_CLIENT_SECRET=<the secret>
+
+`python3 -m app.ingester --dry-run` should then find and score the freshest
+matching thread. Without credentials the ingester still works fully offline
+via `--from-file`.
 
 ## The rule that makes this worth building
 
